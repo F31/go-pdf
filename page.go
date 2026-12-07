@@ -171,7 +171,9 @@ func (p *Page) AcquireMemory(bytes int64) (func(), error) {
 	return p.doc.tracker.Acquire(bytes)
 }
 
-// DisplayList materializes the page display list.
+// DisplayList materializes the page display list. Results are cached per
+// document by default. Cached display items are immutable: callers must not
+// modify items or their fields. Use WithDisplayListCache(false) to disable.
 func (p *Page) DisplayList(ctx context.Context) (*displaylist.Page, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errs.Wrap(errs.ErrCanceled, "CNT-CANCELED", "display list", -1, 0, p.Index())
@@ -179,6 +181,16 @@ func (p *Page) DisplayList(ctx context.Context) (*displaylist.Page, error) {
 	if p == nil || p.inner == nil {
 		return nil, errs.Wrap(errs.ErrClosed, "DOC-CLOSED", "display list", -1, 0, -1)
 	}
+	if p.doc == nil {
+		return p.buildDisplayList(ctx)
+	}
+	index := p.Index()
+	return p.doc.displayListCached(ctx, index, func() (*displaylist.Page, error) {
+		return p.buildDisplayList(ctx)
+	})
+}
+
+func (p *Page) buildDisplayList(ctx context.Context) (*displaylist.Page, error) {
 	items := make([]displaylist.Item, 0, 16)
 	res, err := p.inner.Interpret(ctx, func(it displaylist.Item) error {
 		items = append(items, it)

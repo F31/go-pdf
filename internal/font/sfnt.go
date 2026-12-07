@@ -29,7 +29,7 @@ func (f *Font) loadFontProgram(ctx context.Context, file *syntax.File, fd syntax
 	if file == nil {
 		return
 	}
-	for _, key := range []string{"FontFile2", "FontFile3"} {
+	for _, key := range []string{"FontFile2", "FontFile3", "FontFile"} {
 		obj := fd.Get(key)
 		if obj == nil {
 			continue
@@ -37,7 +37,7 @@ func (f *Font) loadFontProgram(ctx context.Context, file *syntax.File, fd syntax
 		if ref, ok := obj.(syntax.Ref); ok {
 			v, err := file.Resolve(ctx, ref)
 			if err != nil {
-				dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "cannot resolve font program", -1, 0, -1)
+				dc.Addf(diag.Warn, "FNT-FONT-PROGRAM", "cannot resolve font program", -1, 0, -1)
 				continue
 			}
 			obj = v
@@ -46,55 +46,105 @@ func (f *Font) loadFontProgram(ctx context.Context, file *syntax.File, fd syntax
 		if !ok {
 			continue
 		}
+		sub := ""
 		if key == "FontFile3" {
-			sub, _ := stm.Dict.NameValue("Subtype")
-			if sub != "" && sub != "OpenType" {
-				dc.Addf(diag.Degraded, "FNT-SFNT-PROGRAM", "font program format does not provide sfnt metrics", -1, 0, -1)
-				continue
-			}
+			sub, _ = stm.Dict.NameValue("Subtype")
 		}
 		data, err := file.DecodeStream(ctx, stm)
 		if err != nil {
-			dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "cannot decode font program", -1, 0, -1)
+			dc.Addf(diag.Warn, "FNT-FONT-PROGRAM", "cannot decode font program", -1, 0, -1)
 			continue
 		}
-		face, err := safeSFNTParse(data)
-		if err != nil {
-			if repaired, changed := normalizeSFNTTables(data); changed {
-				if face, err = safeSFNTParse(repaired); err == nil {
-					dc.Addf(diag.Info, "FNT-SFNT-REPAIR", "normalized font tables for sfnt parsing", -1, 0, -1)
-				}
-				data = repaired
+		switch {
+		case key == "FontFile2" || (key == "FontFile3" && (sub == "" || sub == "OpenType")):
+			if f.loadSFNTProgram(data, info, dc) {
+				return
 			}
-		}
-		if err != nil {
-			if repaired, changed := repairMetricTables(data); changed {
-				if face, err = safeSFNTParse(repaired); err == nil {
-					dc.Addf(diag.Degraded, "FNT-SFNT-TABLES", "synthesized cmap/post tables for sfnt metrics", -1, 0, -1)
-				}
-				data = repaired
+		case key == "FontFile3" && (sub == "Type1C" || sub == "CIDFontType0C"):
+			if f.loadCFFProgram(data, info, dc) {
+				return
 			}
+		case key == "FontFile":
+			if f.isCID {
+				dc.Addf(diag.Degraded, "FNT-TYPE1-CID", "CID-keyed Type1 programs are unsupported", -1, 0, -1)
+				continue
+			}
+			if f.loadType1Program(data, info, dc) {
+				return
+			}
+		default:
+			dc.Addf(diag.Degraded, "FNT-FONT-PROGRAM", "unsupported font program subtype", -1, 0, -1)
 		}
-		if err != nil {
-			dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "font program is not a supported sfnt font", -1, 0, -1)
-			continue
-		}
-		upem := int(face.UnitsPerEm())
-		if upem <= 0 || face.NumGlyphs() <= 0 {
-			dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "font program has invalid metrics", -1, 0, -1)
-			continue
-		}
-		avgWidth, _ := os2AvgWidth(data)
-		f.program = &fontProgram{face: face, upem: upem, avgWidth: avgWidth, size: int64(len(data))}
-		f.outlineOK = true
-		if !strings.HasPrefix(info.Kind, "CIDFontType") && !hasUnicodeCMap(data) {
-			f.outlineOK = false
-			dc.Addf(diag.Degraded, "FNT-OUTLINE-CMAP", "font program has no Unicode cmap; outlines are unavailable", -1, 0, -1)
-		}
-		info.Source = fontProgramSource{data: data}
-		info.Embedded = true
-		return
 	}
+}
+
+func (f *Font) loadSFNTProgram(data []byte, info *displaylist.FontInfo, dc *diag.Collector) bool {
+	face, err := safeSFNTParse(data)
+	if err != nil {
+		if repaired, changed := normalizeSFNTTables(data); changed {
+			if face, err = safeSFNTParse(repaired); err == nil {
+				dc.Addf(diag.Info, "FNT-SFNT-REPAIR", "normalized font tables for sfnt parsing", -1, 0, -1)
+			}
+			data = repaired
+		}
+	}
+	if err != nil {
+		if repaired, changed := repairMetricTables(data); changed {
+			if face, err = safeSFNTParse(repaired); err == nil {
+				dc.Addf(diag.Degraded, "FNT-SFNT-TABLES", "synthesized cmap/post tables for sfnt metrics", -1, 0, -1)
+			}
+			data = repaired
+		}
+	}
+	if err != nil {
+		dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "font program is not a supported sfnt font", -1, 0, -1)
+		return false
+	}
+	upem := int(face.UnitsPerEm())
+	if upem <= 0 || face.NumGlyphs() <= 0 {
+		dc.Addf(diag.Warn, "FNT-SFNT-PARSE", "font program has invalid metrics", -1, 0, -1)
+		return false
+	}
+	avgWidth, _ := os2AvgWidth(data)
+	f.program = &fontProgram{face: face, upem: upem, avgWidth: avgWidth, size: int64(len(data))}
+	f.outlineOK = true
+	if !strings.HasPrefix(info.Kind, "CIDFontType") && !hasUnicodeCMap(data) {
+		f.outlineOK = false
+		dc.Addf(diag.Degraded, "FNT-OUTLINE-CMAP", "font program has no Unicode cmap; outlines are unavailable", -1, 0, -1)
+	}
+	info.Source = fontProgramSource{data: data}
+	info.Embedded = true
+	return true
+}
+
+func (f *Font) loadCFFProgram(data []byte, info *displaylist.FontInfo, dc *diag.Collector) bool {
+	cf, err := parseCFF(data)
+	if err != nil {
+		dc.Addf(diag.Warn, "FNT-CFF-PARSE", "font program is not a supported CFF font", -1, 0, -1)
+		return false
+	}
+	if cf.isCID != f.isCID {
+		dc.Addf(diag.Degraded, "FNT-CFF-KIND", "CFF CID-keyed state does not match font type", -1, 0, -1)
+		return false
+	}
+	f.cff = cf
+	f.outlineOK = true
+	info.Source = fontProgramSource{data: data}
+	info.Embedded = true
+	return true
+}
+
+func (f *Font) loadType1Program(data []byte, info *displaylist.FontInfo, dc *diag.Collector) bool {
+	p, err := parseType1(data)
+	if err != nil {
+		dc.Addf(diag.Warn, "FNT-TYPE1-PARSE", "font program is not a supported Type1 font", -1, 0, -1)
+		return false
+	}
+	f.type1 = p
+	f.outlineOK = true
+	info.Source = fontProgramSource{data: data}
+	info.Embedded = true
+	return true
 }
 
 type sfntRecord struct {
@@ -335,8 +385,12 @@ func (f *Font) loadCIDToGID(ctx context.Context, file *syntax.File, cid syntax.D
 }
 
 func (f *Font) fillMetrics(info *displaylist.FontInfo, dc *diag.Collector) {
-	if f.program == nil {
+	if f.program == nil && f.cff == nil && f.type1 == nil {
 		info.Metrics.Substituted = true
+		return
+	}
+	if f.program == nil {
+		f.fillProgramMetrics(info)
 		return
 	}
 	p := f.program
@@ -374,6 +428,48 @@ func (f *Font) fillMetrics(info *displaylist.FontInfo, dc *diag.Collector) {
 	if info.Ascent == 0 && info.Descent == 0 {
 		info.Ascent = float64(metrics.Ascent) * 1000 / float64(p.upem)
 		info.Descent = -float64(metrics.Descent) * 1000 / float64(p.upem)
+	}
+}
+
+func (f *Font) fillProgramMetrics(info *displaylist.FontInfo) {
+	upem := 1000
+	if f.cff != nil && f.cff.upem > 0 {
+		upem = f.cff.upem
+	}
+	m := displaylist.FontMetrics{UnitsPerEm: upem, Advances: map[uint32]int{}}
+	if info.Ascent != 0 || info.Descent != 0 {
+		m.Ascent = int(math.Round(info.Ascent * float64(upem) / 1000))
+		d := info.Descent * float64(upem) / 1000
+		if d < 0 {
+			d = -d
+		}
+		m.Descent = int(math.Round(d))
+	}
+	sum := 0
+	if f.isCID {
+		for cid, w := range f.cidWidths {
+			v := int(math.Round(w))
+			m.Advances[cid] = v
+			sum += v
+		}
+	} else {
+		for code := 0; code < 256; code++ {
+			if _, ok := f.Decode(byte(code)); !ok {
+				continue
+			}
+			v := int(math.Round(f.Width(byte(code))))
+			m.Advances[uint32(code)] = v
+			sum += v
+		}
+	}
+	if len(m.Advances) > 0 {
+		avg := float64(sum) / float64(len(m.Advances))
+		m.AvgWidth = int(math.Round(avg * float64(upem) / 1000))
+	}
+	info.Metrics = m
+	if info.Ascent == 0 && info.Descent == 0 && m.Ascent != 0 {
+		info.Ascent = float64(m.Ascent) * 1000 / float64(upem)
+		info.Descent = -float64(m.Descent) * 1000 / float64(upem)
 	}
 }
 

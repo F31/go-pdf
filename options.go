@@ -29,6 +29,8 @@ type Budget struct {
 	MaxConcurrency   int
 	MaxRasterPixels  int64
 	MaxLiveBytes     int64
+	// MaxCacheBytes bounds the document display-list cache. Zero disables it.
+	MaxCacheBytes int64
 }
 
 // DefaultBudget is the initial limit set. Values are calibrated against the
@@ -50,6 +52,7 @@ var DefaultBudget = Budget{
 	MaxConcurrency:   budget.DefaultBudget.MaxConcurrency,
 	MaxRasterPixels:  64 * 1_000_000,
 	MaxLiveBytes:     1 * GiB,
+	MaxCacheBytes:    256 * MiB,
 }
 
 func (b Budget) internal() *budget.Budget {
@@ -74,6 +77,8 @@ type options struct {
 	decoders     *DecoderRegistry
 	extensions   *extension.Registry
 	colorManager pdfcolor.Manager
+	cacheDisplay bool
+	cacheBytes   int64
 }
 
 type Option func(*options) error
@@ -86,9 +91,19 @@ func WithBudget(b *Budget) Option {
 	return func(o *options) error {
 		if b != nil {
 			o.budget = b.internal()
+			o.cacheBytes = b.MaxCacheBytes
+			if o.cacheBytes <= 0 {
+				o.cacheDisplay = false
+			}
 		}
 		return nil
 	}
+}
+
+// WithDisplayListCache controls the document display-list cache. It is enabled
+// by default; disabling it makes every page request reinterpret the content.
+func WithDisplayListCache(v bool) Option {
+	return func(o *options) error { o.cacheDisplay = v; return nil }
 }
 
 func WithPassword(p string) Option {
@@ -117,7 +132,7 @@ func WithColorManager(m ColorManager) Option {
 }
 
 func parseOptions(opts []Option) (options, error) {
-	o := options{budget: DefaultBudget.internal()}
+	o := options{budget: DefaultBudget.internal(), cacheDisplay: true, cacheBytes: DefaultBudget.MaxCacheBytes}
 	for _, fn := range opts {
 		if fn == nil {
 			continue

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# G0 allows only the standard library and golang.org/x/*. A new dependency must
-# be approved by an ADR and added to this allow-list deliberately.
+# Core allows the standard library, golang.org/x/*, and ADR-approved modules.
+# A new dependency must be approved by an ADR and added to this allow-list
+# deliberately (see ADR-0015 for github.com/andybalholm/brotli).
 if ! grep -qE '^require|^[[:space:]]+[a-zA-Z0-9./-]+[[:space:]]+v' go.mod; then
   echo "no external dependencies"
   exit 0
@@ -13,7 +14,7 @@ bad=$(awk '
   inblock && /^\)/ { inblock=0; next }
   inblock && NF >= 2 { print $1 }
   /^require[[:space:]]/ && NF >= 3 { print $2 }
-' go.mod | grep -v '^golang.org/x/' || true)
+' go.mod | grep -vE '^(golang\.org/x/|github\.com/andybalholm/brotli$)' || true)
 
 if [ -n "$bad" ]; then
   echo "dependency whitelist violation:" >&2

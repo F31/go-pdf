@@ -49,6 +49,9 @@ PERF_GATE=1 ./scripts/release-check.sh   # 同机校准后
 
 - 没有 PDF 写入、页面编辑、表单保存、数字签名、打印色彩/PDF-X。
 - 没有内置 JBIG2/JPX；G3 2-D 通过可选纯 Go `extension/g32d` 显式注册，未注册时 Unsupported。
-- 没有完整 CFF/Type1/shaping、FreeType hinting、OCR、PDF/A 认证。
+- 没有 CFF2/可变字体、完整 Type1 CID、完整 shaping、FreeType hinting、OCR、PDF/A 认证。
+- Type1/CFF 支持常见字符码到轮廓路径；Type1 flex/othersubr 字形按字形显式回退。
+- Preview 渲染缓存（显示列表、解码图像、文本 run tile、逐字形 coverage）均为进程内；显示列表受 `Budget.MaxCacheBytes` 约束，`render.Cache` 由调用方管理，关闭文档前应 `Clear`。
+- 图像缩小使用有界 box filter 近似（最多 4×4 采样）；`/Interpolate` 放大使用 bilinear。
 - Preview 默认系统字体会导致跨主机差异；可复现测试使用 `BuiltinFonts` 或固定字体目录。
 - `displaylist` 当前 2.1，只保证增字段的 Minor 兼容，不保证 1.0 契约。

@@ -2,7 +2,7 @@
 
 **纯 Go、无 CGO 的服务端 PDF 内核与屏幕预览引擎。**
 
-当前版本：**v0.5.1**
+当前版本：**v0.6.0**
 
 模块：`github.com/F31/go-pdf`
 
@@ -45,7 +45,7 @@ Profile 是发布承诺和依赖边界，不是不同的解析器。`pdf.Capabil
 
 ### 明确边界
 
-go-pdf v0.5.1 **不承诺**：
+go-pdf v0.6.0 **不承诺**：
 
 - PDF 写入、页面编辑、表单填写保存
 - 数字签名生成/验证
@@ -53,7 +53,7 @@ go-pdf v0.5.1 **不承诺**：
 - Adobe/Poppler 像素级一致
 - FreeType 级字体 hinting
 - OCR、PDF/A 认证、无障碍认证
-- 自研完整 JBIG2/JPX、CFF/Type1、完整 shaping
+- 自研完整 JBIG2/JPX、CFF2/可变字体、完整 shaping
 
 这些能力需要其他引擎、单独产品线或新的 ADR。缺失能力不会伪造结果：返回 `ErrUnsupported`、记录诊断，或明确标记为近似。
 
@@ -61,13 +61,14 @@ go-pdf v0.5.1 **不承诺**：
 
 Preview 目标是“屏幕上看对、缺失内容可解释”，不是“和 Adobe 完全一样”。
 
-当前 v0.5.1 基线：
+当前 v0.6.0 基线：
 
-- 全量 10,866 页语料：**0 render_error**
+- P4 全量 10,866 页语料（v0.5.1）：**0 render_error**
+- G8 Poppler 57 页样本：**PSNR p50 26.49、SSIM p50 0.942、fallback 14/57、0 render_error**
 - 英文文本位置抽样：词框边缘误差 **P95 0.012 pt**
 - G3 2-D：可选纯 Go provider，Poppler 参考对比通过
 - CI 覆盖 Linux/macOS/Windows、race、vet、staticcheck、govulncheck、fuzz
-- 静态 stripped 二进制约 **13.1 MB**
+- 静态 stripped 二进制约 **14.1 MiB**
 - Core/Preview/Extended 质量边界见 [docs/perf/p4-baseline.md](docs/perf/p4-baseline.md)
 
 ---
@@ -125,7 +126,7 @@ bytes / ReaderAt
 
 ### 设计约束
 
-- Core 只使用 Go 标准库和 `golang.org/x/*`。
+- Core 只使用 Go 标准库、`golang.org/x/*` 和经 ADR 批准的纯 Go 依赖（当前仅 Brotli，见 ADR-0015）。
 - Core 默认 `CGO_ENABLED=0`，不链接 Poppler、OpenJPEG、FreeType、lcms2。
 - Extended 通过独立进程、CGO/build tag 或显式 provider 接入，不进入 Core 默认依赖。
 - 错误不包含文档正文、元数据值或流内容。
@@ -139,7 +140,7 @@ bytes / ReaderAt
 ### 解析与安全
 
 - 经典 xref、xref stream、object stream、增量更新、混合引用、损坏修复
-- Flate、LZW、ASCII85、ASCIIHex、RunLength、Predictor
+- Flate、LZW、ASCII85、ASCIIHex、RunLength、Brotli、Predictor
 - Standard security R2–R6：RC4-40/128、AES-128、AES-256
 - 用户/所有者密码、SASLprep、加密边界
 - `ReaderAt` 输入；`*os.File` 优先 mmap；大于阈值自动 spool 到临时文件
@@ -160,6 +161,8 @@ bytes / ReaderAt
 ### 文本
 
 - 简单字体、Type0/CID、Identity-H/V、Type3、嵌入 TrueType/OpenType
+- 裸 Type1（`/FontFile`）、bare CFF、CIDFontType0C 字形轮廓
+- 内置 base-14 sans/mono 与 Liberation Serif（Times）轮廓
 - 预定义 CJK CMap 与嵌入 CMap、1/2/4 字节 codespace
 - ToUnicode、ActualText、NFC/NFKC
 - 字符、词、行、块、列感知阅读顺序
@@ -171,7 +174,7 @@ bytes / ReaderAt
 ### Preview 渲染
 
 - 路径填充/描边、EvenOdd、虚线、cap/join、裁剪
-- 图像、ImageMask、色键 Mask、SMask
+- 图像、ImageMask、色键 Mask、SMask、`/Interpolate` 与缩小 box filter
 - CalGray/CalRGB/Lab、ICCBased、Indexed、Separation/DeviceN
 - 轴向/径向渐变、function shading
 - tiling pattern、shading pattern、type 4–7 mesh + Function
@@ -301,7 +304,7 @@ GOTOOLCHAIN=go1.26.10 CGO_ENABLED=0 \
   go build -trimpath -ldflags="-s -w" -o pdf ./cmd/pdf
 ```
 
-Linux amd64 静态 stripped 二进制约 **13.1 MB**。
+Linux amd64 静态 stripped 二进制约 **14.1 MB**。
 
 发布构建可输出到 `dist/`（已忽略）；按目标 OS/Arch 交叉编译并记录 SHA256。
 
@@ -327,6 +330,7 @@ Linux amd64 静态 stripped 二进制约 **13.1 MB**。
 | `MaxConcurrency` | GOMAXPROCS | 默认并发上限 |
 | `MaxRasterPixels` | 64,000,000 | 单次栅格像素上限 |
 | `MaxLiveBytes` | 1 GiB | 活跃内存上限 |
+| `MaxCacheBytes` | 256 MiB | 文档显示列表缓存上限；0 关闭 |
 
 按业务调整：
 
@@ -350,6 +354,7 @@ doc, err := pdf.OpenFile(ctx, path, pdf.WithBudget(&b))
 | `WithPreserveForms(bool)` | 保留透明 Form group |
 | `WithColorManager(ColorManager)` | 外部 ICC/CMYK 转换 |
 | `WithExtensionRegistry(*extension.Registry)` | 图像等 provider |
+| `WithDisplayListCache(bool)` | 页显示列表缓存；默认开启 |
 
 ### 渲染选项
 
@@ -364,6 +369,8 @@ doc, err := pdf.OpenFile(ctx, path, pdf.WithBudget(&b))
 | `Annotations` | 注释 AP 叠加策略 |
 | `Memory` | 页级/自定义内存预算 |
 | `MinStrokeWidth` | 最小设备像素线宽；默认 1px，负值关闭非零线宽下限 |
+| `Diagnose` | 渲染期诊断回调（如 `RND-GROUP-FULLPAGE`）；可为 nil |
+| `DisableGlyphCache` | 关闭逐字形 coverage mask 缓存；用于像素对比 |
 
 可复现生产输出必须显式配置字体，例如：
 
@@ -444,6 +451,7 @@ go vet ./...
 staticcheck ./...
 ./scripts/check-core-deps.sh
 ./scripts/check-licenses.sh
+./scripts/render-perf-gate.sh   # 同机渲染回归门禁
 ./scripts/verify.sh
 PERF_GATE=1 ./scripts/release-check.sh
 ```
@@ -466,11 +474,11 @@ Poppler 像素全等不是发布门禁；语义正确性、显式诊断、资源
 - 无 PDF 写入、页面编辑、表单保存、数字签名。
 - 无打印色彩/PDF-X/专色/叠印。
 - 无内置 JBIG2/JPX；G3 2-D 需显式注册纯 Go `extension/g32d`，未注册时 Unsupported。
-- 无完整 CFF/Type1、完整 shaping、FreeType hinting。
+- 无 CFF2/可变字体、完整 Type1 CID、完整 shaping、FreeType hinting。
 - 无 OCR、PDF/A 认证、无障碍认证。
 - Preview 不是 Adobe/Poppler 像素级替代品。
 - 默认系统字体会导致跨主机差异；可复现输出请使用固定字体。
-- v0.5.1 仍是 pre-1.0；公共 API 和 `displaylist` 尚未承诺长期稳定。
+- v0.6.0 仍是 pre-1.0；公共 API 和 `displaylist` 尚未承诺长期稳定。
 
 ---
 

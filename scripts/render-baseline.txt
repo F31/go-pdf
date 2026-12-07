@@ -1,0 +1,10 @@
+# Render benchmark baseline (same-host, display-list cache on).
+# Format: benchmark ns/op bytes/op
+# BenchmarkRenderText predates the glyph cache; recalibrate on an idle host.
+BenchmarkRenderVector 6276000 6008200
+BenchmarkRenderTilesVector 6355000 6057300
+BenchmarkRenderText 1870000 2222730
+BenchmarkRenderTextSharedCache 1524000 1942900
+BenchmarkRenderImage 14330000 3114520
+BenchmarkRenderTransparency 7520000 6045070
+BenchmarkRenderImageSharedCache 12690000 1942300

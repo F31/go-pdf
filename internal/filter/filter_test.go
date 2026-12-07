@@ -8,6 +8,8 @@ import (
 	"io"
 	"testing"
 
+	"github.com/andybalholm/brotli"
+
 	"github.com/F31/go-pdf/internal/budget"
 	"github.com/F31/go-pdf/internal/errs"
 )
@@ -104,6 +106,80 @@ func TestBudgetLimits(t *testing.T) {
 	if !errors.Is(err, errs.ErrBudget) {
 		t.Fatalf("expected ErrBudget, got %v", err)
 	}
+}
+
+func TestBrotli(t *testing.T) {
+	var b bytes.Buffer
+	bw := brotli.NewWriter(&b)
+	_, _ = bw.Write([]byte("hello pdf brotli"))
+	_ = bw.Close()
+	if got := string(decode(t, "BrotliDecode", b.Bytes(), nil)); got != "hello pdf brotli" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBrotliChain(t *testing.T) {
+	var inner bytes.Buffer
+	bw := brotli.NewWriter(&inner)
+	_, _ = bw.Write([]byte("chained brotli stream"))
+	_ = bw.Close()
+	var outer bytes.Buffer
+	zw := zlib.NewWriter(&outer)
+	_, _ = zw.Write(inner.Bytes())
+	_ = zw.Close()
+	r, err := DecodeChain(context.Background(), bytes.NewReader(outer.Bytes()), []string{"FlateDecode", "BrotliDecode"}, nil, budget.NewTracker(&budget.DefaultBudget), int64(outer.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "chained brotli stream" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestBrotliBudget(t *testing.T) {
+	b := budget.DefaultBudget
+	b.MaxStreamBytes = 4
+	tr := budget.NewTracker(&b)
+	var buf bytes.Buffer
+	bw := brotli.NewWriter(&buf)
+	_, _ = bw.Write(bytes.Repeat([]byte("a"), 1000))
+	_ = bw.Close()
+	r, err := DecodeChain(context.Background(), bytes.NewReader(buf.Bytes()), []string{"BrotliDecode"}, nil, tr, int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(r); !errors.Is(err, errs.ErrBudget) {
+		t.Fatalf("expected ErrBudget, got %v", err)
+	}
+}
+
+func TestBrotliInvalid(t *testing.T) {
+	r, err := decodeOne(context.Background(), bytes.NewReader([]byte{0xff, 0xff, 0xff, 0xff}), "BrotliDecode", nil, nil)
+	if err != nil {
+		return
+	}
+	if _, err := io.ReadAll(r); err == nil {
+		t.Fatal("expected decode error on invalid brotli data")
+	}
+}
+
+func FuzzBrotli(f *testing.F) {
+	var seed bytes.Buffer
+	bw := brotli.NewWriter(&seed)
+	_, _ = bw.Write([]byte("hello pdf"))
+	_ = bw.Close()
+	f.Add(seed.Bytes())
+	f.Add([]byte{0xff, 0x00, 0x01})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r, err := decodeOne(context.Background(), bytes.NewReader(data), "BrotliDecode", nil, nil)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r, 1<<20))
+		}
+	})
 }
 
 func TestUnsupportedFilters(t *testing.T) {

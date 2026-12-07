@@ -50,6 +50,8 @@ type Font struct {
 	type3Mu    sync.Mutex
 
 	program          *fontProgram
+	cff              *cffFont
+	type1            *type1Font
 	cidToGID         []byte
 	cidToGIDIdentity bool
 }
@@ -64,6 +66,12 @@ func (f *Font) RetainedBytes() int64 {
 	n := int64(1024) + int64(len(f.cidToGID)) + int64(len(f.widths))*8
 	if f.program != nil {
 		n += f.program.size
+	}
+	if f.cff != nil {
+		n += f.cff.size
+	}
+	if f.type1 != nil {
+		n += f.type1.size
 	}
 	n += int64(len(f.cidWidths))*24 + int64(len(f.cidVWidths))*16
 	if f.toUnicode != nil {
@@ -143,6 +151,7 @@ func Load(ctx context.Context, file *syntax.File, dict syntax.Dict, dc *diag.Col
 			return nil, err
 		}
 	}
+	f.fillEncodingNames()
 
 	if first, ok := dict.IntValue("FirstChar"); ok {
 		f.firstChar = int(first)
@@ -349,13 +358,27 @@ func (f *Font) loadEncoding(ctx context.Context, file *syntax.File, o syntax.Obj
 			v["Differences"] = o
 		}
 		if diffs, ok := v.ArrayValue("Differences"); ok {
-			applyDifferences(f.encoding, diffs)
+			applyDifferences(f.encoding, &f.glyphNames, diffs)
 		}
 	}
 	return nil
 }
 
-func applyDifferences(enc *[256]rune, diffs syntax.Array) {
+func (f *Font) fillEncodingNames() {
+	if f == nil || f.encoding == nil {
+		return
+	}
+	for code := 0; code < 256; code++ {
+		if f.glyphNames[code] != "" {
+			continue
+		}
+		if r := f.encoding[code]; r != 0 {
+			f.glyphNames[code] = glyphNameForRune(r)
+		}
+	}
+}
+
+func applyDifferences(enc *[256]rune, names *[256]string, diffs syntax.Array) {
 	code := -1
 	for _, item := range diffs {
 		switch v := item.(type) {
@@ -363,7 +386,11 @@ func applyDifferences(enc *[256]rune, diffs syntax.Array) {
 			code = int(v)
 		case syntax.Name:
 			if code >= 0 && code < 256 {
-				if r, ok := GlyphNameRune(string(v)); ok {
+				name := string(v)
+				if names != nil {
+					names[code] = name
+				}
+				if r, ok := GlyphNameRune(name); ok {
 					enc[code] = r
 				}
 				code++

@@ -111,6 +111,9 @@ func RenderPagesEach(ctx context.Context, doc *pdf.Document, pages []int, opts P
 	if err := ctx.Err(); err != nil {
 		return errs.Wrap(errs.ErrCanceled, "RND-CANCELED", "render pages", -1, 0, -1)
 	}
+	if opts.Cache == nil {
+		opts.Cache = NewCache(0)
+	}
 	pages, err := pageIndices(doc, pages)
 	if err != nil {
 		return err

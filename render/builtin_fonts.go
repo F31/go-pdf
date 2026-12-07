@@ -31,8 +31,8 @@ var (
 	defaultFonts     FontProvider
 )
 
-// BuiltinFonts returns the built-in Go font fallback. It selects sans-serif or
-// monospaced faces and their bold/italic variants. Serif and CJK requests are
+// BuiltinFonts returns the built-in font fallback. It selects serif, sans-serif
+// or monospaced faces and their bold/italic variants. CJK requests are
 // substituted; system font discovery is not performed. Callers should install
 // it through PageOptions.Fonts or Renderer Options when rendering text whose
 // font program is not embedded.
@@ -52,6 +52,10 @@ func loadBuiltinFaces() (map[string]*sfnt.Font, error) {
 			{"monobold", gomonobold.TTF},
 			{"monoitalic", gomonoitalic.TTF},
 			{"monobolditalic", gomonobolditalic.TTF},
+			{"serif", serifRegularTTF},
+			{"serifbold", serifBoldTTF},
+			{"serifitalic", serifItalicTTF},
+			{"serifbolditalic", serifBoldItalicTTF},
 		}
 		builtinFaces = make(map[string]*sfnt.Font, len(data))
 		for _, f := range data {
@@ -77,6 +81,9 @@ func builtinFaceName(info *displaylist.FontInfo) string {
 	}
 	if info.Mono {
 		return "mono" + weight + slant
+	}
+	if info.Serif {
+		return "serif" + weight + slant
 	}
 	switch weight + slant {
 	case "bold":

@@ -17,6 +17,7 @@
 - English corpus fetch: `./scripts/fetch-english-corpus.sh /tmp/english-corpus`
 - English text-position P95: `./scripts/english-text-position.sh /tmp/english-corpus`
 - Performance gate: `./scripts/perf-gate.sh`
+- Render perf gate: `./scripts/render-perf-gate.sh` (same-host baseline in `scripts/render-baseline.txt`)
 - Release checks: `./scripts/release-check.sh`
 - Poppler reference cache: add `POPPLER_CORPUS_REF_CACHE=/tmp/poppler-ref` (cached PNGs; reuses Poppler output between runs)
 - Preview quality fonts: default `render.BuiltinFonts()`; pin CJK fonts with `POPPLER_CORPUS_FONT_DIR=/path1:/path2`
@@ -36,14 +37,15 @@
 
 ## Repository rules
 
-- Only the Go standard library and `golang.org/x/*` are allowed. A new
-  dependency requires an ADR and a `THIRD_PARTY.md` entry.
+- Only the Go standard library, `golang.org/x/*`, and ADR-approved
+  dependencies are allowed. A new dependency requires an ADR and a
+  `THIRD_PARTY.md` entry. Current non-x dependency: `github.com/andybalholm/brotli` (ADR-0015).
 - Public packages are the module root (`pdf`), `displaylist`, `render`, `text`, `extension`, `extension/legacy`, `extension/poppler`, `extension/cairo`, `extension/openjpeg`, `extension/jbig2`, and `extension/g32d`. Internal PDF
   objects must not appear in public signatures.
 - Do not silently degrade. Every approximation or unsupported feature must
   return an appropriate error or record a diagnostic.
 - Errors must not contain document text, metadata values, or stream contents.
-- `displaylist.Version` is 2.0. Add fields only (Minor bump); removals or
+- `displaylist.Version` is 2.1. Add fields only (Minor bump); removals or
   semantic changes require a Major bump and an ADR. The 1.0 contract is not
   preserved.
 

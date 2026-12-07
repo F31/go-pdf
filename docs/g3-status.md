@@ -174,7 +174,7 @@
 - 已修复旋转文本 advance、`Td`/`T*` 文本空间顺序和 glyph-matrix 文本边界；新增 `TestRotatedTextAdvanceAndTd`、`TestRotate90CornerMapping`。
 - 简单嵌入字体若缺少 Unicode cmap（例如仅 Mac Roman cmap 的子集），不再用错误 cmap 生成方框轮廓，而是拒绝轮廓并进入系统/内置回退；新增 `FNT-OUTLINE-CMAP` 诊断和 `TestHasUnicodeCMap`。
 - 语料 harness 支持 `POPPLER_CORPUS_PAGES=0` 全页扫描、按文件批量调用 Poppler、单页失败回退、逐页 CSV 报告；多页批量路径已在 5 页样本验证，0 渲染/参考错误。全量 10,866 页尚未实际跑完。
-- `IncludeText` 在未配置 FontProvider/FontEngine 时使用内置 Go 字体轮廓回退；支持 sans/mono 及 bold/italic/bolditalic 变体，base-14 与无嵌入程序文本不再直接跳过。新增 `render.ChainFonts` 组合多个 provider。
+- `IncludeText` 在未配置 FontProvider/FontEngine 时使用内置字体轮廓回退；支持 sans/mono 及 bold/italic/bolditalic、base-14 Times 的 Liberation Serif 子集变体，base-14 与无嵌入程序文本不再直接跳过。新增 `render.ChainFonts` 组合多个 provider。
 - 新增 `render.SystemFonts()`：扫描平台 TTF/OTF/TTC/OTC 目录（Linux/macOS/Windows），解析 OpenType name 表，按 Family/Style/Mono/Serif 匹配；逐候选检查 glyph 覆盖，缺字可继续回退。支持 Helvetica/Arial、Times、Courier 常见别名。CJK 字符会优先尝试 CJK family（Noto CJK、WenQuanYi、SimSun、YaHei、Mincho、PingFang 等），并支持 TTC/OTC collection index。候选按 `zh-Hans`/`zh-Hant`/`ja`/`ko` locale 评分：字体名（如 SimSun、MingLiU、Mincho、Malgun、Noto CJK SC/TC/JP/KR）和字符脚本（假名/谚文/注音）参与选择。GSUB `locl`/`vert` shaping 尚未实现；`IncludeText` 默认使用系统字体链，显式设置 `Fonts` 可获得主机无关输出。
 
 ## 未完成

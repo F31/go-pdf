@@ -37,6 +37,10 @@ Poppler 像素对等声明。
 默认 P95 上限为 0.700/3.380/1.620 ms，按本机样本留约 10% 余量。换机器必须重设
 `PERF_OPEN_P95_MS`、`PERF_EXTRACT_P95_MS`、`PERF_PREFLIGHT_P95_MS`。
 
+2026-12-07 更新：文档显示列表缓存默认开启（`Budget.MaxCacheBytes`，默认 256 MiB）。
+同机重复调用样本 Preflight P95 约 0.107 ms、ExtractText P95 约 2.18 ms；首次调用成本不变。
+该表是历史基线，新增数字只作同机重复调用参考。
+
 ## Preview
 
 | 样本 | 结果 |

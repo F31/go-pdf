@@ -61,11 +61,20 @@
 - 多 rune 目标完整写入 `Glyph.Text`，但前进量仍按首字符宽度计算。
 - 预定义 CMap 的多字符 Unicode 目标（当前数据 1,878 条，主要为兼容序列）未写入一维映射表；首字符加变体选择符会归并到首字符。
 - 未包含日韩较少见的 CMap 变体（如 `Add-RKSJ`、`Ext-RKSJ`、`NWP`、`78-RKSJ`、`UniJIS2004` 等）。
-- raw Type1、raw CFF（`Type1C`/`CIDFontType0C`）与 Type3 不提供 sfnt 度量或轮廓，`Substituted=true`。
+- Type3 不提供 sfnt 度量或轮廓，`Substituted=true`；raw Type1 与 CFF/CID CFF 已提供轮廓（见“字体程序扩展”）。
 - 简单字体的轮廓依赖 `cmap` 或 ToUnicode 映射；损坏且只能合成空 `cmap` 的字体可能缺少轮廓。
 - 部分字体通过合成 `cmap`/`post` 获得度量，简单字体的 Unicode→GID Advances 可能缺失；CIDFontType2 仍可由 `/CIDToGIDMap` 填充。
 - 区域渲染仍属后续增量；轮廓读取已就绪。
 - 无 ToUnicode 且无预定义 Unicode 回退时输出 `U+FFFD`，不猜测编码。
+
+## 字体程序扩展（2026-12-07）
+
+- 新增裸 Type1（`/FontFile`）：解析 clear-text 与 eexec、`lenIV`、Subrs、CharStrings、Type1 charstring 与 `seac`；按 `FontMatrix` 归一到 1/1000 文本空间。
+- 新增 bare CFF（`FontFile3 /Type1C`）与 CID CFF（`/CIDFontType0C`）：解析 CFF INDEX、Top DICT、charset、Encoding、ROS；通过合成 OpenType 容器复用 `x/image/font/sfnt` 的 Type2 charstring 执行器。
+- CID CFF 使用 CFF charset 建立 CID→GID；简单 CFF 使用 CFF Encoding、PDF Differences 名称或 StandardEncoding 名称映射到 GID。
+- Type1/CFF 解析增加版本/INDEX/偏移/递归/字形数上限、panic 恢复与 fuzz（`FuzzType1`、`FuzzCFF`）；CFF2/blend 与 Type1 flex/othersubr 按字形显式回退。
+- 私有语料前 4 页抽样：CIDFontType0 字体 28 个、243 个字形轮廓成功；无 panic。
+- `render.BuiltinFonts()` 新增 Liberation Serif 子集（OFL），为 base-14 Times/Roman/Bold/Italic/BoldItalic 提供可复现轮廓。
 
 ## 后续输入
 

@@ -64,6 +64,9 @@ func RenderTiles(ctx context.Context, page *pdf.Page, box displaylist.Rect, opts
 	if err := ctx.Err(); err != nil {
 		return errs.Wrap(errs.ErrCanceled, "RND-CANCELED", "render tiles", -1, 0, -1)
 	}
+	if opts.Cache == nil {
+		opts.Cache = NewCache(0)
+	}
 	plan, err := PlanTiles(box, opts, tilePixels)
 	if err != nil {
 		return err

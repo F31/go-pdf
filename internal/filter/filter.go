@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/andybalholm/brotli"
+
 	"github.com/F31/go-pdf/internal/budget"
 	"github.com/F31/go-pdf/internal/errs"
 )
@@ -92,6 +94,8 @@ func decodeOne(ctx context.Context, r io.Reader, name string, p Params, t *budge
 		return newHexReader(r), nil
 	case "RunLengthDecode", "RL":
 		return newRunLengthReader(r), nil
+	case "BrotliDecode":
+		return brotli.NewReader(r), nil
 	case "DCTDecode", "DCT", "CCITTFaxDecode", "CCF", "JBIG2Decode", "JPXDecode":
 		return nil, errs.Wrap(errs.ErrUnsupported, "FLT-NO-DECODER", "decode filter "+strings.TrimPrefix(name, "/"), -1, 0, -1)
 	default:

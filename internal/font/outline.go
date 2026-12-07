@@ -14,6 +14,32 @@ import (
 // which maps text-space units to page space. The boolean is false when the font
 // has no outline program or the code cannot be mapped to a glyph.
 func (f *Font) GlyphOutline(c Code) ([]displaylist.Segment, bool) {
+	if f == nil || f.type3 || !f.outlineOK {
+		return nil, false
+	}
+	if f.type1 != nil {
+		if f.isCID {
+			return nil, false
+		}
+		name := f.glyphNames[byte(c.Value)]
+		if name == "" {
+			name = standardGlyphName(int(c.Value))
+		}
+		return f.type1.outline(name)
+	}
+	if f.cff != nil {
+		var gid uint32
+		var ok bool
+		if f.cff.isCID {
+			gid, ok = f.cff.cidToGID[c.CID]
+		} else {
+			gid, ok = f.cff.glyphForCode(byte(c.Value), f.glyphNames[byte(c.Value)])
+		}
+		if !ok {
+			return nil, false
+		}
+		return f.cff.outline(gid)
+	}
 	gid, ok := f.outlineGID(c)
 	if !ok {
 		return nil, false

@@ -3,6 +3,7 @@
 package pdf
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"io"
@@ -32,6 +33,13 @@ type Document struct {
 	structureDone bool
 	structureErr  error
 
+	dlMu    sync.Mutex
+	dlCache map[int]*dlEntry
+	dlLRU   *list.List
+	dlBytes int64
+	dlMax   int64
+	dlOn    bool
+
 	release     func()
 	releaseOnce sync.Once
 	dataRelease func()
@@ -41,11 +49,13 @@ type Document struct {
 
 // ResourceUsage is a point-in-time view of document resource accounting.
 type ResourceUsage struct {
-	LiveBytes    int64
-	PeakBytes    int64
-	DecodedBytes int64
-	Objects      int64
-	MaxLiveBytes int64
+	LiveBytes     int64
+	PeakBytes     int64
+	DecodedBytes  int64
+	Objects       int64
+	MaxLiveBytes  int64
+	CacheBytes    int64
+	MaxCacheBytes int64
 }
 
 func OpenFile(ctx context.Context, path string, opts ...Option) (*Document, error) {
@@ -204,7 +214,14 @@ func openData(ctx context.Context, data []byte, o options) (*Document, error) {
 		_ = file.Close()
 		return nil, err
 	}
-	return &Document{inner: inner, tracker: tracker, diag: collector, budget: o.budget, release: release}, nil
+	d := &Document{inner: inner, tracker: tracker, diag: collector, budget: o.budget, release: release}
+	if o.cacheDisplay && o.cacheBytes > 0 {
+		d.dlOn = true
+		d.dlMax = o.cacheBytes
+		d.dlCache = make(map[int]*dlEntry)
+		d.dlLRU = list.New()
+	}
+	return d, nil
 }
 
 func (d *Document) NumPages() int {
@@ -312,6 +329,13 @@ func (d *Document) Close() error {
 		return nil
 	}
 	d.closed.Store(true)
+	d.dlMu.Lock()
+	d.dlCache = nil
+	if d.dlLRU != nil {
+		d.dlLRU.Init()
+	}
+	d.dlBytes = 0
+	d.dlMu.Unlock()
 	err := d.inner.Close()
 	d.releaseOnce.Do(func() {
 		if d.release != nil {
@@ -332,10 +356,14 @@ func (d *Document) ResourceUsage() ResourceUsage {
 	if d == nil || d.tracker == nil {
 		return ResourceUsage{}
 	}
+	d.dlMu.Lock()
+	cacheBytes := d.dlBytes
+	d.dlMu.Unlock()
 	return ResourceUsage{
 		LiveBytes: d.tracker.Live(), PeakBytes: d.tracker.Peak(),
 		DecodedBytes: d.tracker.Decoded(), Objects: d.tracker.Objects(),
 		MaxLiveBytes: d.tracker.Budget().MaxLiveBytes,
+		CacheBytes:   cacheBytes, MaxCacheBytes: d.dlMax,
 	}
 }
 

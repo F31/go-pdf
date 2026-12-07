@@ -43,5 +43,10 @@ if [ "${PERF_GATE:-0}" = "1" ]; then
 else
   echo "skipped (set PERF_GATE=1 to enforce host-calibrated P95 limits)"
 fi
+if [ "${RENDER_PERF_GATE:-0}" = "1" ]; then
+  ./scripts/render-perf-gate.sh
+else
+  echo "skipped (set RENDER_PERF_GATE=1 to enforce render regressions)"
+fi
 
 echo "release checks complete"
